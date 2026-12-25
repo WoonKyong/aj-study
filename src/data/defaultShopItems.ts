@@ -1,5 +1,11 @@
 import type { ShopItem } from '../types';
 
+export const V2_ADDED_SHOP_ITEM_IDS = [
+  'shop-daiso-10k',
+  'shop-stationery-10k',
+  'shop-artbox-30k',
+] as const;
+
 export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
   {
     id: 'shop-snack',
@@ -34,6 +40,22 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
     category: 'stationery',
   },
   {
+    id: 'shop-daiso-10k',
+    name: '다이소 상품권 1만 원권',
+    description: '갖고 싶었던 귀여운 생활·꾸미기 아이템을 넉넉하게 쇼핑!',
+    cost: 220,
+    icon: '🛍️',
+    category: 'shopping',
+  },
+  {
+    id: 'shop-stationery-10k',
+    name: '문구점 이용권 1만 원',
+    description: '필기구, 다이어리, 스티커까지 마음껏 고르는 문구 쇼핑!',
+    cost: 220,
+    icon: '✏️',
+    category: 'stationery',
+  },
+  {
     id: 'shop-artbox',
     name: '아트박스 상품권 1만 원권',
     description: '캐릭터 굿즈, 키링, 다꾸 용품 가득한 아트박스 쇼핑!',
@@ -56,5 +78,13 @@ export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
     cost: 350,
     icon: '✨',
     category: 'shopping',
+  },
+  {
+    id: 'shop-artbox-30k',
+    name: '아트박스 상품권 3만 원권',
+    description: '최고 등급 빅 리워드! 아트박스에서 꿈꾸던 아이템 플렉스!',
+    cost: 600,
+    icon: '🎁',
+    category: 'stationery',
   },
 ];

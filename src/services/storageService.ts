@@ -1,9 +1,9 @@
 import { doc, getDoc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
-import { DEFAULT_SHOP_ITEMS } from '../data/defaultShopItems';
+import { DEFAULT_SHOP_ITEMS, V2_ADDED_SHOP_ITEM_IDS } from '../data/defaultShopItems';
 import type { UserProgressState } from '../types';
 import { OperationType, db, handleFirestoreError } from './firebase';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 const COLLECTION_NAME = 'studyProfiles';
 
 export function createInitialState(): UserProgressState {
@@ -57,6 +57,11 @@ export function sanitizeState(raw: unknown): UserProgressState {
   const base = createInitialState();
   if (!isRecord(raw)) return base;
 
+  const rawSchemaVersion =
+    typeof raw.schemaVersion === 'number' && Number.isFinite(raw.schemaVersion)
+      ? raw.schemaVersion
+      : 1;
+
   const settingsRaw = isRecord(raw.settings) ? raw.settings : {};
   const studentName =
     typeof settingsRaw.studentName === 'string' && settingsRaw.studentName.trim().length > 0
@@ -67,6 +72,26 @@ export function sanitizeState(raw: unknown): UserProgressState {
       ? settingsRaw.parentPin
       : base.settings.parentPin;
   const ttsRate = settingsRaw.ttsRate === 0.75 ? 0.75 : 1.0;
+
+  let shopItems: UserProgressState['shopItems'] =
+    Array.isArray(raw.shopItems) && raw.shopItems.length > 0
+      ? (raw.shopItems as UserProgressState['shopItems']).slice(0, 50)
+      : base.shopItems;
+
+  // Migrate existing v1 profiles to include newly added v2 default shop vouchers once
+  if (rawSchemaVersion < 2) {
+    const existingIds = new Set(shopItems.map((item) => item.id));
+    const additions = DEFAULT_SHOP_ITEMS.filter(
+      (item) =>
+        (V2_ADDED_SHOP_ITEM_IDS as readonly string[]).includes(item.id) &&
+        !existingIds.has(item.id)
+    );
+    if (additions.length > 0) {
+      shopItems = [...shopItems, ...additions]
+        .sort((a, b) => a.cost - b.cost)
+        .slice(0, 50);
+    }
+  }
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -101,10 +126,7 @@ export function sanitizeState(raw: unknown): UserProgressState {
     weeklyBestRewardTier: isRecord(raw.weeklyBestRewardTier)
       ? (raw.weeklyBestRewardTier as Record<string, number>)
       : {},
-    shopItems:
-      Array.isArray(raw.shopItems) && raw.shopItems.length > 0
-        ? (raw.shopItems as UserProgressState['shopItems']).slice(0, 50)
-        : base.shopItems,
+    shopItems,
     coupons: Array.isArray(raw.coupons)
       ? (raw.coupons as UserProgressState['coupons']).slice(0, 200)
       : [],
