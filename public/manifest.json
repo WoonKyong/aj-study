@@ -1,0 +1,26 @@
+{
+  "name": "아진이의 중학 영어 챌린지",
+  "short_name": "아진 영어챌린지",
+  "description": "매일 스텝별 영어 학습과 주간 시험으로 코인을 모아 보상을 받는 예비 중1 영어 챌린지",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFBF7",
+  "theme_color": "#F06292",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/app-icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

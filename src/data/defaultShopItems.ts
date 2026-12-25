@@ -1,0 +1,60 @@
+import type { ShopItem } from '../types';
+
+export const DEFAULT_SHOP_ITEMS: ShopItem[] = [
+  {
+    id: 'shop-snack',
+    name: '편의점 간식 1개',
+    description: '아이스크림, 젤리, 음료수 중 원하는 간식 1개!',
+    cost: 80,
+    icon: '🍦',
+    category: 'snack',
+  },
+  {
+    id: 'shop-freetime',
+    name: '유튜브/게임 자유시간 30분',
+    description: '공부 끝내고 신나게 즐기는 30분 자유시간!',
+    cost: 100,
+    icon: '🎮',
+    category: 'play',
+  },
+  {
+    id: 'shop-daiso',
+    name: '다이소 상품권 5천 원권',
+    description: '귀여운 소품과 꾸미기 아이템을 고르는 다이소 쇼핑!',
+    cost: 130,
+    icon: '🛍️',
+    category: 'shopping',
+  },
+  {
+    id: 'shop-stationery',
+    name: '문구점 이용권 5천 원',
+    description: '예쁜 펜, 스티커, 노트 등 좋아하는 문구 쇼핑!',
+    cost: 130,
+    icon: '✏️',
+    category: 'stationery',
+  },
+  {
+    id: 'shop-artbox',
+    name: '아트박스 상품권 1만 원권',
+    description: '캐릭터 굿즈, 키링, 다꾸 용품 가득한 아트박스 쇼핑!',
+    cost: 220,
+    icon: '🎀',
+    category: 'stationery',
+  },
+  {
+    id: 'shop-chicken',
+    name: '치킨 또는 마라탕 파티',
+    description: '가족과 함께 내가 고른 메뉴로 맛있는 저녁 파티!',
+    cost: 250,
+    icon: '🍗',
+    category: 'food',
+  },
+  {
+    id: 'shop-oliveyoung',
+    name: '올리브영/아트박스 쇼핑 1만 5천 원권',
+    description: '큰 목표 달성! 내가 갖고 싶었던 아이템 선물 찬스!',
+    cost: 350,
+    icon: '✨',
+    category: 'shopping',
+  },
+];

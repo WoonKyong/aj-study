@@ -1,0 +1,145 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection studyProfiles (ID: {profileId} == owner's Firebase Auth UID) ->
+//   ownerId: string (required, immutable, size 1..128, matches profileId and request.auth.uid)
+//   schemaVersion: number (required, 1..10)
+//   coins: number (required, 0..1000000)
+//   totalCoinsEarned: number (required, 0..10000000)
+//   streakCount: number (required, 0..10000)
+//   lastStudyDate: string or null (required, null or size <= 32)
+//   studyDates: list (required, size <= 3660)
+//   completedSteps: map (required, keys <= 500)
+//   earnedBadges: list (required, size <= 200)
+//   wrongNotes: map (required, keys <= 500)
+//   weeklyTestHistory: list (required, size <= 200)
+//   weeklyBestRewardTier: map (required, keys <= 100)
+//   shopItems: list (required, size <= 50)
+//   coupons: list (required, size <= 200)
+//   settings: map (required, exact keys: studentName [1..20], parentPin [4 digits], ttsRate [1.0 or 0.75])
+//   updatedAt: string (required, ISO timestamp, size 1..64)
+//
+// Access Matrix:
+// Collection studyProfiles ->
+//   get: owner only (isOwner(profileId) && (resource == null || resource.data.ownerId == request.auth.uid))
+//   list: owner only (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   create: owner only (isOwner(profileId) && ownerId == profileId && ownerId == request.auth.uid && isValidStudyProfile)
+//   update: owner only (isOwner(profileId) && resource.data.ownerId == request.auth.uid && ownerId immutable && isValidStudyProfile)
+//   delete: owner only (isOwner(profileId) && resource.data.ownerId == request.auth.uid)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidSettings(settings) {
+      return settings is map
+        && hasRequiredFields(settings, ['studentName', 'parentPin', 'ttsRate'])
+        && hasOnlyAllowedFields(settings, ['studentName', 'parentPin', 'ttsRate'])
+        && settings.studentName is string
+        && settings.studentName.size() > 0
+        && settings.studentName.size() <= 20
+        && settings.parentPin is string
+        && settings.parentPin.matches('^[0-9]{4}$')
+        && (settings.ttsRate == 1 || settings.ttsRate == 1.0 || settings.ttsRate == 0.75);
+    }
+
+    function isValidStudyProfile(data) {
+      let allowedFields = [
+        'ownerId',
+        'schemaVersion',
+        'coins',
+        'totalCoinsEarned',
+        'streakCount',
+        'lastStudyDate',
+        'studyDates',
+        'completedSteps',
+        'earnedBadges',
+        'wrongNotes',
+        'weeklyTestHistory',
+        'weeklyBestRewardTier',
+        'shopItems',
+        'coupons',
+        'settings',
+        'updatedAt'
+      ];
+
+      return hasRequiredFields(data, allowedFields)
+        && hasOnlyAllowedFields(data, allowedFields)
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.schemaVersion is number
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 10
+        && data.coins is number
+        && data.coins >= 0
+        && data.coins <= 1000000
+        && data.totalCoinsEarned is number
+        && data.totalCoinsEarned >= 0
+        && data.totalCoinsEarned <= 10000000
+        && data.streakCount is number
+        && data.streakCount >= 0
+        && data.streakCount <= 10000
+        && (data.lastStudyDate == null || (data.lastStudyDate is string && data.lastStudyDate.size() <= 32))
+        && data.studyDates is list
+        && data.studyDates.size() <= 3660
+        && data.completedSteps is map
+        && data.completedSteps.keys().size() <= 500
+        && data.earnedBadges is list
+        && data.earnedBadges.size() <= 200
+        && data.wrongNotes is map
+        && data.wrongNotes.keys().size() <= 500
+        && data.weeklyTestHistory is list
+        && data.weeklyTestHistory.size() <= 200
+        && data.weeklyBestRewardTier is map
+        && data.weeklyBestRewardTier.keys().size() <= 100
+        && data.shopItems is list
+        && data.shopItems.size() <= 50
+        && data.coupons is list
+        && data.coupons.size() <= 200
+        && isValidSettings(data.settings)
+        && data.updatedAt is string
+        && data.updatedAt.size() > 0
+        && data.updatedAt.size() <= 64;
+    }
+
+    match /studyProfiles/{profileId} {
+      allow get: if isOwner(profileId)
+        && (resource == null || resource.data.ownerId == request.auth.uid);
+      allow list: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isOwner(profileId)
+        && request.resource.data.ownerId == profileId
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidStudyProfile(request.resource.data);
+      allow update: if isOwner(profileId)
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidStudyProfile(request.resource.data);
+      allow delete: if isOwner(profileId)
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
