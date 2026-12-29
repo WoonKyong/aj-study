@@ -1,12 +1,12 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// Collection studyProfiles (ID: {profileId} == owner's Firebase Auth UID) ->
-//   ownerId: string (required, immutable, size 1..128, matches profileId and request.auth.uid)
-//   schemaVersion: number (required, 1..10)
-//   coins: number (required, 0..1000000)
-//   totalCoinsEarned: number (required, 0..10000000)
-//   streakCount: number (required, 0..10000)
+// Collection studyProfiles (ID: {profileId} == student's Firebase Auth UID) ->
+//   ownerId: string (required, immutable, size 1..128, matches profileId and request.auth.uid on create)
+//   schemaVersion: int (required, 1..10)
+//   coins: int (required, 0..1000000)
+//   totalCoinsEarned: int (required, 0..10000000)
+//   streakCount: int (required, 0..10000)
 //   lastStudyDate: string or null (required, null or size <= 32)
 //   studyDates: list (required, size <= 3660)
 //   completedSteps: map (required, keys <= 500)
@@ -21,11 +21,11 @@ rules_version = '2';
 //
 // Access Matrix:
 // Collection studyProfiles ->
-//   get: owner only (isOwner(profileId) && (resource == null || resource.data.ownerId == request.auth.uid))
-//   list: owner only (isAuthenticated() && resource.data.ownerId == request.auth.uid)
+//   get: owner (isOwner(profileId) && (resource == null || resource.data.ownerId == request.auth.uid)) OR verified parent admin (isAdmin())
+//   list: verified parent admin (isAdmin()) OR owner-filtered query (resource.data.ownerId == request.auth.uid)
 //   create: owner only (isOwner(profileId) && ownerId == profileId && ownerId == request.auth.uid && isValidStudyProfile)
-//   update: owner only (isOwner(profileId) && resource.data.ownerId == request.auth.uid && ownerId immutable && isValidStudyProfile)
-//   delete: owner only (isOwner(profileId) && resource.data.ownerId == request.auth.uid)
+//   update: owner OR verified parent admin (isAdmin()), with ownerId immutable and isValidStudyProfile enforced
+//   delete: owner OR verified parent admin (isAdmin())
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -35,6 +35,12 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'bh98013@gmail.com'
+        && request.auth.token.email_verified == true;
     }
 
     function hasRequiredFields(data, fields) {
@@ -58,6 +64,7 @@ service cloud.firestore {
         && settings.studentName.size() <= 20
         && settings.parentPin is string
         && settings.parentPin.matches('^[0-9]{4}$')
+        && settings.ttsRate is number
         && (settings.ttsRate == 1 || settings.ttsRate == 1.0 || settings.ttsRate == 0.75);
     }
 
@@ -86,16 +93,16 @@ service cloud.firestore {
         && data.ownerId is string
         && data.ownerId.size() > 0
         && data.ownerId.size() <= 128
-        && data.schemaVersion is number
+        && data.schemaVersion is int
         && data.schemaVersion >= 1
         && data.schemaVersion <= 10
-        && data.coins is number
+        && data.coins is int
         && data.coins >= 0
         && data.coins <= 1000000
-        && data.totalCoinsEarned is number
+        && data.totalCoinsEarned is int
         && data.totalCoinsEarned >= 0
         && data.totalCoinsEarned <= 10000000
-        && data.streakCount is number
+        && data.streakCount is int
         && data.streakCount >= 0
         && data.streakCount <= 10000
         && (data.lastStudyDate == null || (data.lastStudyDate is string && data.lastStudyDate.size() <= 32))
@@ -122,20 +129,19 @@ service cloud.firestore {
     }
 
     match /studyProfiles/{profileId} {
-      allow get: if isOwner(profileId)
-        && (resource == null || resource.data.ownerId == request.auth.uid);
-      allow list: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid;
+      allow get: if (isOwner(profileId) && (resource == null || resource.data.ownerId == request.auth.uid))
+        || isAdmin();
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
       allow create: if isOwner(profileId)
         && request.resource.data.ownerId == profileId
         && request.resource.data.ownerId == request.auth.uid
         && isValidStudyProfile(request.resource.data);
-      allow update: if isOwner(profileId)
-        && resource.data.ownerId == request.auth.uid
+      allow update: if ((isOwner(profileId) && resource.data.ownerId == request.auth.uid) || isAdmin())
         && areImmutableFieldsUnchanged(['ownerId'])
         && isValidStudyProfile(request.resource.data);
-      allow delete: if isOwner(profileId)
-        && resource.data.ownerId == request.auth.uid;
+      allow delete: if (isOwner(profileId) && resource.data.ownerId == request.auth.uid)
+        || isAdmin();
     }
 
     match /{document=**} {

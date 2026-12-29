@@ -5,7 +5,7 @@ import { getLocalDateString } from '../../utils/streak';
 
 export const ParentSettings: React.FC = () => {
   const {
-    state,
+    parentState: state,
     updateStudentName,
     updateParentPin,
     exportBackupJson,

@@ -20,6 +20,9 @@ import { getAppTitle } from './utils/korean';
 const MainShell: React.FC = () => {
   const {
     state,
+    parentState,
+    isParentAdmin,
+    managedProfiles,
     user,
     isLoaded,
     authNotice,
@@ -57,13 +60,18 @@ const MainShell: React.FC = () => {
   const showBottomNav = view.type === 'tab';
   const activeTab: ActiveTab = view.type === 'tab' ? view.tab : 'home';
   const standaloneUrl = getStandaloneBrowserUrl();
+  const linkedStudentSteps = Object.keys(parentState.completedSteps).length;
 
   return (
     <div className="min-h-dvh flex flex-col">
       <Header
         onOpenParentMode={() => {
           if (view.type === 'parent-mode') return;
-          setPinModalOpen(true);
+          if (isParentAdmin) {
+            setView({ type: 'parent-mode' });
+          } else {
+            setPinModalOpen(true);
+          }
         }}
         onGoHome={() => setView({ type: 'tab', tab: 'home' })}
       />
@@ -73,6 +81,29 @@ const MainShell: React.FC = () => {
           showBottomNav ? 'pb-28' : 'pb-12'
         }`}
       >
+        {/* Parent Admin Quick Access Banner when signed in with Parent Google Account */}
+        {isParentAdmin && managedProfiles.length > 0 && view.type === 'tab' && view.tab === 'home' && (
+          <div className="mb-4 rounded-2xl bg-gradient-to-r from-ink-900 to-lavender-600 text-white px-4 py-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-md">
+            <div className="min-w-0">
+              <span className="text-[11px] font-extrabold text-berry-200 block">
+                부모님 계정 연결 완료
+              </span>
+              <p className="text-xs sm:text-sm font-bold mt-0.5">
+                {parentState.settings.studentName} 학생 학습 현황 ({linkedStudentSteps}스텝 완료 ·{' '}
+                {parentState.coins.toLocaleString()}코인)
+              </p>
+            </div>
+            <button
+              type="button"
+              id="parent-quick-open-btn"
+              onClick={() => setView({ type: 'parent-mode' })}
+              className="tap-btn px-3.5 py-2 rounded-xl bg-white text-lavender-600 text-xs font-extrabold shrink-0 cursor-pointer shadow-xs"
+            >
+              학습 현황 바로 보기 →
+            </button>
+          </div>
+        )}
+
         {/* Non-blocking Google Sign-In sync banner when signed out */}
         {!user && view.type === 'tab' && view.tab === 'home' && (
           <div className="mb-4 rounded-2xl bg-lavender-50/90 border border-lavender-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">

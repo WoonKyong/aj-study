@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aj-english-challenge-v6';
+const CACHE_NAME = 'aj-english-challenge-v7';
 const CORE_ASSETS = [
   '/',
   '/index.html',

@@ -26,7 +26,7 @@ const QUIZ_TYPE_LABELS: Record<QuizType, string> = {
 };
 
 export const ProgressReport: React.FC = () => {
-  const { state } = useApp();
+  const { parentState: state } = useApp();
   const [wrongFilter, setWrongFilter] = useState<'all' | 'unresolved'>('all');
 
   const weeks = getWeeks();
@@ -481,9 +481,9 @@ export const ProgressReport: React.FC = () => {
       <div className="rounded-2xl bg-lavender-50/70 border border-lavender-200/70 px-4 py-3 flex items-start gap-2.5">
         <Smartphone className="w-4 h-4 text-lavender-600 shrink-0 mt-0.5" />
         <p className="text-xs text-ink-700 leading-relaxed">
-          <strong className="text-lavender-600">부모님 팁:</strong> 부모님 휴대폰이나 PC에서도
-          동일한 Google 계정으로 로그인한 뒤 우측 상단 자물쇠(🔒)를 누르면 아진이의 실시간 학습
-          현황을 언제 어디서나 확인할 수 있어요.
+          <strong className="text-lavender-600">부모님 팁:</strong> 부모님 Google 계정으로
+          로그인하시면 아진이 휴대폰의 학습 기록·주간 시험 점수·교환 쿠폰이 실시간으로 자동
+          연결되어 언제 어디서나 확인하고 [지급 완료] 처리할 수 있어요.
         </p>
       </div>
     </div>

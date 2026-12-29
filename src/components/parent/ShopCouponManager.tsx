@@ -6,7 +6,7 @@ import type { ShopItem } from '../../types';
 const ICON_PRESETS = ['🎀', '✏️', '🛍️', '🍦', '🎮', '🍗', '✨', '📚', '🎬', '🧋', '🎁', '🍰'];
 
 export const ShopCouponManager: React.FC = () => {
-  const { state, fulfillCoupon, addShopItem, updateShopItem, deleteShopItem } = useApp();
+  const { parentState: state, fulfillCoupon, addShopItem, updateShopItem, deleteShopItem } = useApp();
 
   // New / Edit item form state
   const [editingId, setEditingId] = useState<string | null>(null);

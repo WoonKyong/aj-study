@@ -1,10 +1,22 @@
-import { doc, getDoc, onSnapshot, setDoc, type Unsubscribe } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  type Unsubscribe,
+} from 'firebase/firestore';
 import { DEFAULT_SHOP_ITEMS, V2_ADDED_SHOP_ITEM_IDS } from '../data/defaultShopItems';
 import type { UserProgressState } from '../types';
 import { OperationType, db, handleFirestoreError } from './firebase';
 
 export const CURRENT_SCHEMA_VERSION = 2;
+export const PARENT_ADMIN_EMAIL = 'bh98013@gmail.com';
 const COLLECTION_NAME = 'studyProfiles';
+
+export function isParentAdminEmail(email?: string | null): boolean {
+  return Boolean(email && email.toLowerCase() === PARENT_ADMIN_EMAIL);
+}
 
 export function createInitialState(): UserProgressState {
   return {
@@ -34,6 +46,12 @@ export interface StudyProfileDocument extends UserProgressState {
   updatedAt: string;
 }
 
+export interface StudentProfileRecord {
+  profileId: string;
+  state: UserProgressState;
+  updatedAt: string;
+}
+
 /**
  * Storage abstraction interface backed by Cloud Firestore (studyProfiles/{uid}).
  */
@@ -43,6 +61,10 @@ export interface IStorageService {
   subscribeProfile(
     uid: string,
     onData: (state: UserProgressState | null) => void,
+    onError?: (err: unknown) => void
+  ): Unsubscribe;
+  subscribeAllProfiles(
+    onData: (profiles: StudentProfileRecord[]) => void,
     onError?: (err: unknown) => void
   ): Unsubscribe;
   exportToJson(state: UserProgressState): string;
@@ -203,6 +225,48 @@ class FirestoreStorageService implements IStorageService {
         }
         try {
           handleFirestoreError(err, OperationType.GET, path);
+        } catch {
+          // Already logged structured FirestoreErrorInfo
+        }
+      }
+    );
+  }
+
+  subscribeAllProfiles(
+    onData: (profiles: StudentProfileRecord[]) => void,
+    onError?: (err: unknown) => void
+  ): Unsubscribe {
+    return onSnapshot(
+      collection(db, COLLECTION_NAME),
+      (snap) => {
+        const records: StudentProfileRecord[] = snap.docs.map((d) => {
+          const raw = d.data();
+          const updatedAt =
+            isRecord(raw) && typeof raw.updatedAt === 'string' ? raw.updatedAt : '';
+          return {
+            profileId: d.id,
+            state: sanitizeState(raw),
+            updatedAt,
+          };
+        });
+        // Rank student profiles with real study activity first
+        records.sort((a, b) => {
+          const stepsDiff =
+            Object.keys(b.state.completedSteps).length -
+            Object.keys(a.state.completedSteps).length;
+          if (stepsDiff !== 0) return stepsDiff;
+          const coinsDiff = b.state.totalCoinsEarned - a.state.totalCoinsEarned;
+          if (coinsDiff !== 0) return coinsDiff;
+          return b.updatedAt.localeCompare(a.updatedAt);
+        });
+        onData(records);
+      },
+      (err) => {
+        if (onError) {
+          onError(err);
+        }
+        try {
+          handleFirestoreError(err, OperationType.LIST, COLLECTION_NAME);
         } catch {
           // Already logged structured FirestoreErrorInfo
         }

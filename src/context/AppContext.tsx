@@ -16,7 +16,12 @@ import {
   signInWithGooglePopup,
   signOutAccount,
 } from '../services/firebase';
-import { createInitialState, storageService } from '../services/storageService';
+import {
+  createInitialState,
+  isParentAdminEmail,
+  storageService,
+  type StudentProfileRecord,
+} from '../services/storageService';
 import type {
   BadgeInfo,
   QuizQuestion,
@@ -42,6 +47,12 @@ interface WeeklyTestSubmissionResult {
 
 interface AppContextValue {
   state: UserProgressState;
+  /** Live student state displayed and managed inside Parent Mode (auto-linked for parent admin account) */
+  parentState: UserProgressState;
+  isParentAdmin: boolean;
+  managedProfiles: StudentProfileRecord[];
+  selectedStudentProfileId: string | null;
+  selectStudentProfile: (profileId: string) => void;
   user: User | null;
   isLoaded: boolean;
   syncStatus: 'idle' | 'saving' | 'saved' | 'error';
@@ -97,12 +108,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isEmbeddedPreview()
   );
 
+  // Parent admin multi-profile tracking (only active when signed in as verified parent admin)
+  const [managedProfiles, setManagedProfiles] = useState<StudentProfileRecord[]>([]);
+  const [selectedStudentProfileId, setSelectedStudentProfileId] = useState<string | null>(null);
+
+  const isParentAdmin = isParentAdminEmail(user?.email);
+
+  const activeParentRecord = useMemo(() => {
+    if (!isParentAdmin || managedProfiles.length === 0) return null;
+    if (selectedStudentProfileId) {
+      const exact = managedProfiles.find((p) => p.profileId === selectedStudentProfileId);
+      if (exact) return exact;
+    }
+    return managedProfiles[0];
+  }, [isParentAdmin, managedProfiles, selectedStudentProfileId]);
+
+  const parentState = activeParentRecord ? activeParentRecord.state : state;
+
   const stateRef = useRef<UserProgressState>(state);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // Track whether there is unsaved in-session progress waiting for first sign-in
+  const parentStateRef = useRef<UserProgressState>(parentState);
+  useEffect(() => {
+    parentStateRef.current = parentState;
+  }, [parentState]);
+
+  const activeParentIdRef = useRef<string | null>(activeParentRecord?.profileId ?? null);
+  useEffect(() => {
+    activeParentIdRef.current = activeParentRecord?.profileId ?? null;
+  }, [activeParentRecord]);
+
   const hasUnsavedSessionChangesRef = useRef(false);
 
   const saveToCloud = useCallback(async (uid: string, nextState: UserProgressState) => {
@@ -122,7 +159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const result = await signInWithGooglePopup();
     if (result.user) {
       setNeedsExternalBrowser(false);
-      if (hasUnsavedSessionChangesRef.current) {
+      if (hasUnsavedSessionChangesRef.current && !isParentAdminEmail(result.user.email)) {
         await saveToCloud(result.user.uid, stateRef.current);
       }
       return result.user;
@@ -139,6 +176,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signOut = useCallback(async () => {
     await signOutAccount();
     hasUnsavedSessionChangesRef.current = false;
+    setManagedProfiles([]);
+    setSelectedStudentProfileId(null);
     setState(createInitialState());
     setSyncStatus('idle');
   }, []);
@@ -147,19 +186,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuthNotice(null);
   }, []);
 
-  // Auth listener + owner-scoped Firestore subscription (never runs unauthenticated reads)
+  // Auth listener + owner-scoped / parent-admin Firestore subscription
   useEffect(() => {
     let unsubProfile: Unsubscribe | null = null;
+    let unsubAllProfiles: Unsubscribe | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
       unsubProfile?.();
       unsubProfile = null;
+      unsubAllProfiles?.();
+      unsubAllProfiles = null;
       setUser(currentUser);
 
       if (!currentUser) {
+        setManagedProfiles([]);
+        setSelectedStudentProfileId(null);
         setIsLoaded(true);
         return;
       }
+
+      const adminMode = isParentAdminEmail(currentUser.email);
 
       unsubProfile = storageService.subscribeProfile(
         currentUser.uid,
@@ -169,8 +215,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               setState(remoteState);
               stateRef.current = remoteState;
             }
-          } else {
-            // First-time user: persist current initial/session state to create their profile doc
+          } else if (!adminMode) {
+            // First-time student: persist initial/session state to create their profile doc
             void saveToCloud(currentUser.uid, stateRef.current);
           }
           setIsLoaded(true);
@@ -180,19 +226,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setIsLoaded(true);
         }
       );
+
+      if (adminMode) {
+        unsubAllProfiles = storageService.subscribeAllProfiles(
+          (profiles) => {
+            setManagedProfiles(profiles);
+            setSelectedStudentProfileId((prev) => {
+              if (prev && profiles.some((p) => p.profileId === prev)) {
+                return prev;
+              }
+              // Auto-pick the student profile with the most real study progress
+              return profiles[0]?.profileId ?? null;
+            });
+          },
+          () => {
+            // Ignore secondary list error if rules aren't propagated yet
+          }
+        );
+      } else {
+        setManagedProfiles([]);
+        setSelectedStudentProfileId(null);
+      }
     });
 
     return () => {
       unsubProfile?.();
+      unsubAllProfiles?.();
       unsubAuth();
     };
   }, [saveToCloud]);
 
-  /**
-   * Apply a state transition and sync to Firestore.
-   * When promptSignIn is true and the visitor is not signed in yet, prompts Google Sign-In
-   * right inside the save action so progress is persisted under auth.currentUser.uid.
-   */
   const commitState = useCallback(
     (updater: (prev: UserProgressState) => UserProgressState, promptSignIn = false) => {
       const next = updater(stateRef.current);
@@ -212,6 +275,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [saveToCloud, signIn]
+  );
+
+  /**
+   * Commit a Parent Mode management mutation (coupon fulfillment, shop CRUD, settings, backup restore).
+   * When signed in as the verified parent admin viewing Ajin's profile, saves directly to Ajin's
+   * Firestore document so changes sync to Ajin's device in real time!
+   */
+  const commitParentManagedState = useCallback(
+    (updater: (prev: UserProgressState) => UserProgressState) => {
+      const targetProfileId = activeParentIdRef.current;
+      const currentUser = auth.currentUser;
+
+      if (currentUser && isParentAdminEmail(currentUser.email) && targetProfileId) {
+        const next = updater(parentStateRef.current);
+        parentStateRef.current = next;
+        setManagedProfiles((prev) =>
+          prev.map((rec) =>
+            rec.profileId === targetProfileId
+              ? { ...rec, state: next, updatedAt: new Date().toISOString() }
+              : rec
+          )
+        );
+        if (targetProfileId === currentUser.uid) {
+          stateRef.current = next;
+          setState(next);
+        }
+        void saveToCloud(targetProfileId, next);
+        return;
+      }
+
+      commitState(updater, true);
+    },
+    [commitState, saveToCloud]
   );
 
   const isStepUnlocked = useCallback(
@@ -465,64 +561,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const fulfillCoupon = useCallback(
     (couponId: string) => {
-      commitState(
-        (prev) => ({
-          ...prev,
-          coupons: prev.coupons.map((c) =>
-            c.id === couponId
-              ? { ...c, status: 'fulfilled', fulfilledAt: new Date().toISOString() }
-              : c
-          ),
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        coupons: prev.coupons.map((c) =>
+          c.id === couponId
+            ? { ...c, status: 'fulfilled', fulfilledAt: new Date().toISOString() }
+            : c
+        ),
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const addShopItem = useCallback(
     (item: Omit<ShopItem, 'id'>) => {
-      commitState(
-        (prev) => ({
-          ...prev,
-          shopItems: [
-            ...prev.shopItems,
-            {
-              ...item,
-              id: `shop-${Date.now()}`,
-            },
-          ],
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        shopItems: [
+          ...prev.shopItems,
+          {
+            ...item,
+            id: `shop-${Date.now()}`,
+          },
+        ],
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const updateShopItem = useCallback(
     (item: ShopItem) => {
-      commitState(
-        (prev) => ({
-          ...prev,
-          shopItems: prev.shopItems.map((existing) => (existing.id === item.id ? item : existing)),
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        shopItems: prev.shopItems.map((existing) => (existing.id === item.id ? item : existing)),
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const deleteShopItem = useCallback(
     (itemId: string) => {
-      commitState(
-        (prev) => ({
-          ...prev,
-          shopItems: prev.shopItems.filter((item) => item.id !== itemId),
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        shopItems: prev.shopItems.filter((item) => item.id !== itemId),
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const setTtsRate = useCallback(
@@ -545,52 +629,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      commitState(
-        (prev) => ({
-          ...prev,
-          settings: {
-            ...prev.settings,
-            studentName: trimmed.slice(0, 20),
-          },
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          studentName: trimmed.slice(0, 20),
+        },
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const updateParentPin = useCallback(
     (newPin: string) => {
       if (!/^\d{4}$/.test(newPin)) return;
-      commitState(
-        (prev) => ({
-          ...prev,
-          settings: {
-            ...prev.settings,
-            parentPin: newPin,
-          },
-        }),
-        true
-      );
+      commitParentManagedState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          parentPin: newPin,
+        },
+      }));
     },
-    [commitState]
+    [commitParentManagedState]
   );
 
   const exportBackupJson = useCallback(() => {
-    return storageService.exportToJson(stateRef.current);
+    return storageService.exportToJson(parentStateRef.current);
   }, []);
 
   const importBackupJson = useCallback(
     (rawJson: string) => {
       const parsed = storageService.parseImportedJson(rawJson);
-      commitState(() => parsed, true);
+      commitParentManagedState(() => parsed);
     },
-    [commitState]
+    [commitParentManagedState]
   );
+
+  const selectStudentProfile = useCallback((profileId: string) => {
+    setSelectedStudentProfileId(profileId);
+  }, []);
 
   const value = useMemo<AppContextValue>(
     () => ({
       state,
+      parentState,
+      isParentAdmin,
+      managedProfiles,
+      selectedStudentProfileId,
+      selectStudentProfile,
       user,
       isLoaded,
       syncStatus,
@@ -618,6 +705,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [
       state,
+      parentState,
+      isParentAdmin,
+      managedProfiles,
+      selectedStudentProfileId,
+      selectStudentProfile,
       user,
       isLoaded,
       syncStatus,
